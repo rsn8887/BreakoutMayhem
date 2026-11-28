@@ -18,8 +18,8 @@ It uses hand-coded, force-based physics:
 
 - 1280×720, 30 levels in six level sets of five, each level built around a different physics idea
 - capsule bat with rounded ends: hits near an end deflect the ball, Arkanoid-style
-- up to 4 simultaneous players (mouse, keyboard, gamepads, Switch touch screen)
-- runs on Linux, macOS, Windows, Nintendo Switch and Android (phones, tablets and Android gaming handhelds)
+- up to 4 simultaneous players (mouse, keyboard, gamepads, touch screens)
+- runs on Linux, macOS, Windows, Nintendo Switch, PS Vita and Android (phones, tablets and Android gaming handhelds)
 - power-ups that are physical objects (they fall, drift, bounce and can be sucked into holes)
 - combo multiplier: every brick broken without touching a bat raises the multiplier (up to x8)
 - procedurally generated, shaded, anti-aliased 90s-style graphics (no image files)
@@ -33,7 +33,7 @@ It uses hand-coded, force-based physics:
 | Player 2 | arrow keys (+ Right Shift turbo), or gamepad 2 (in a 1-player game the arrows also move player 1) |
 | Players 3–4 | gamepads 3 and 4 |
 | Gamepad | left stick / D-pad move, any face button or trigger = turbo, Start/+ = pause |
-| Switch / Android | as gamepad (built-in handheld controls work too); touch screen: drag to move the bat, tap to continue; Android Back button: pause |
+| Switch / Vita / Android | as gamepad (built-in handheld controls work too); touch screen (on Vita also the rear touch pad): drag to move the bat, tap to continue; Android Back button: pause |
 | Esc / P | pause menu |
 | F, F11, Alt+Enter | toggle fullscreen |
 | K / L | control sensitivity down / up (mouse, sticks, D-pads and keys; also in the title menu) |
@@ -67,7 +67,7 @@ cmake --build build -j
 App bundle and drag-to-Applications DMG (also bundles the SDL dylibs; needs `brew install dylibbundler`):
 
 ```sh
-./BreakoutMayhem/tools/make_dmg.sh        # -> build-mac/BreakoutMayhem-1.4.0.dmg
+./BreakoutMayhem/tools/make_dmg.sh        # -> build-mac/BreakoutMayhem-1.5.0.dmg
 ```
 
 ### Windows (MSYS2 UCRT64)
@@ -89,6 +89,21 @@ docker run --rm -v "$PWD":/work -w /work devkitpro/devkita64 \
 
 Copy `build-switch/BreakoutMayhem.nro` to `/switch/` on the SD card. Settings and the high score are stored in
 `/switch/BreakoutMayhem/settings.txt`.
+
+### PS Vita (VitaSDK)
+
+With the `vitasdk/vitasdk` Docker image (or a local VitaSDK with SDL2 and SDL2_ttf from vdpm):
+
+```sh
+docker run --rm -v "$PWD":/app -w /app vitasdk/vitasdk:2026.08 \
+    sh -c "cmake -S BreakoutMayhem -B build-vita -DPLATFORM=VITA && cmake --build build-vita -j"
+```
+
+Install `build-vita/BreakoutMayhem.vpk` with VitaShell.
+
+**Note for Vita users:** this build uses vitaGL, so it requires the shader compiler module
+`ur0:data/libshacccg.suprx` to be present on the Vita. Settings and the high score are stored in
+`ux0:data/BreakoutMayhem/settings.txt`.
 
 ### Android (Docker)
 

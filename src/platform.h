@@ -1,5 +1,5 @@
-// Breakout Mayhem - console SDK glue (Switch)
-// The SDK header switch.h is only included in platform.cpp, so their many generic type
+// Breakout Mayhem - console SDK glue (Switch, PS Vita)
+// The SDK headers (switch.h, psp2/...) are only included in platform.cpp, so their many generic type
 // names can never clash with the game's own types.
 #pragma once
 

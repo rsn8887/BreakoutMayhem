@@ -39,7 +39,7 @@ private:
     // sprite factories
     Tex& sphere(int r, uint32_t color, int style);
     Tex& brick(int w, int h, uint32_t color, int style);
-    Tex& capsule(int len, int r, uint32_t color, int style);
+    Tex& capsule(int len, int r, uint32_t color, int style, bool vertical = false);
     Tex& hole(int r);
     void makeBackground(float hue);
     void makeGlow();

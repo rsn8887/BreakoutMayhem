@@ -4,9 +4,10 @@ cmake_minimum_required(VERSION 3.16)
 #   Desktop (Linux / macOS / Windows MSYS2):  cmake -S BreakoutMayhem -B build && cmake --build build
 #   macOS app bundle:                         cmake -S BreakoutMayhem -B build-mac -DMACOS_BUNDLE=ON
 #   Nintendo Switch (devkitPro):              cmake -S BreakoutMayhem -B build-switch -DPLATFORM=SWITCH
+#   PS Vita (VitaSDK):                        cmake -S BreakoutMayhem -B build-vita -DPLATFORM=VITA
 # Always build out of the source tree.
 
-set(PLATFORM "DESKTOP" CACHE STRING "DESKTOP or SWITCH")
+set(PLATFORM "DESKTOP" CACHE STRING "DESKTOP, SWITCH or VITA")
 
 if(PLATFORM STREQUAL "SWITCH" AND NOT CMAKE_TOOLCHAIN_FILE)
     if(NOT DEFINED ENV{DEVKITPRO})
@@ -14,8 +15,14 @@ if(PLATFORM STREQUAL "SWITCH" AND NOT CMAKE_TOOLCHAIN_FILE)
     endif()
     set(CMAKE_TOOLCHAIN_FILE "$ENV{DEVKITPRO}/cmake/Switch.cmake")
 endif()
+if(PLATFORM STREQUAL "VITA" AND NOT CMAKE_TOOLCHAIN_FILE)
+    if(NOT DEFINED ENV{VITASDK})
+        message(FATAL_ERROR "Please set VITASDK to your VitaSDK folder")
+    endif()
+    set(CMAKE_TOOLCHAIN_FILE "$ENV{VITASDK}/share/vita.toolchain.cmake")
+endif()
 
-project(BreakoutMayhem VERSION 1.4.0 LANGUAGES C CXX)
+project(BreakoutMayhem VERSION 1.5.0 LANGUAGES C CXX)
 
 if("${CMAKE_SOURCE_DIR}" STREQUAL "${CMAKE_BINARY_DIR}")
     message(FATAL_ERROR "Please build out of the source tree, e.g. cmake -S BreakoutMayhem -B build")
@@ -63,6 +70,45 @@ if(PLATFORM STREQUAL "SWITCH")
         NACP BreakoutMayhem.nacp
         ICON ${CMAKE_SOURCE_DIR}/res/icon256.jpg
         ROMFS ${ROMFS_DIR})
+elseif(PLATFORM STREQUAL "VITA")
+    # ---------------------------------------------------------------- PS Vita
+    include("$ENV{VITASDK}/share/vita.cmake" REQUIRED)
+    set(VITA_APP_NAME "Breakout Mayhem")
+    set(VITA_TITLEID "BRMA00001")
+    math(EXPR VITA_MINOR "${PROJECT_VERSION_MINOR} * 10 + ${PROJECT_VERSION_PATCH}")
+    if(VITA_MINOR LESS 10)
+        set(VITA_MINOR "0${VITA_MINOR}")
+    endif()
+    set(VITA_VERSION "0${PROJECT_VERSION_MAJOR}.${VITA_MINOR}")   # 1.5.0 -> 01.50
+
+    add_executable(BreakoutMayhem ${SOURCES})
+    # -fno-math-errno lets sqrt compile to a single VFP instruction (no change to results)
+    target_compile_options(BreakoutMayhem PRIVATE -O3 -mcpu=cortex-a9 -mfpu=neon -fno-math-errno -Wall)
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(VITALIBS REQUIRED sdl2 SDL2_ttf)
+    target_include_directories(BreakoutMayhem PRIVATE ${VITALIBS_STATIC_INCLUDE_DIRS})
+    target_compile_options(BreakoutMayhem PRIVATE ${VITALIBS_STATIC_CFLAGS_OTHER})
+    target_link_libraries(BreakoutMayhem PRIVATE ${VITALIBS_STATIC_LDFLAGS} ScePower_stub)
+    # VitaSDK's SDL2 is built with vitaGL, whose libvitashark calls into SceShaccCgExt (which needs taiHEN);
+    # SDL2's pkg-config file doesn't list them, so add them after the SDL libraries (static link order matters).
+    # The game draws through SDL's OpenGL ES renderer on vitaGL (much faster here than SDL's GXM renderer), which
+    # compiles its shaders at runtime: players need the shader compiler module ur0:data/libshacccg.suprx.
+    find_library(SHACCCGEXT_LIB SceShaccCgExt)
+    if(NOT SHACCCGEXT_LIB)
+        message(FATAL_ERROR "libSceShaccCgExt not found in VitaSDK - install it with:  vdpm SceShaccCgExt")
+    endif()
+    target_link_libraries(BreakoutMayhem PRIVATE SceShaccCgExt taihen_stub SceShaccCg_stub)
+
+    vita_create_self(eboot.bin BreakoutMayhem UNSAFE)
+    vita_create_vpk(BreakoutMayhem.vpk ${VITA_TITLEID} eboot.bin
+        VERSION ${VITA_VERSION}
+        NAME ${VITA_APP_NAME}
+        FILE ${CMAKE_SOURCE_DIR}/vita/icon0.png sce_sys/icon0.png
+        FILE ${CMAKE_SOURCE_DIR}/vita/bg.png sce_sys/livearea/contents/bg.png
+        FILE ${CMAKE_SOURCE_DIR}/vita/startup.png sce_sys/livearea/contents/startup.png
+        FILE ${CMAKE_SOURCE_DIR}/vita/template.xml sce_sys/livearea/contents/template.xml
+        FILE ${CMAKE_SOURCE_DIR}/data/Poppins-Bold.ttf data/Poppins-Bold.ttf
+        FILE ${CMAKE_SOURCE_DIR}/data/Poppins-OFL.txt data/Poppins-OFL.txt)
 else()
     # ---------------------------------------------------------------- Desktop
     find_package(SDL2 CONFIG QUIET)

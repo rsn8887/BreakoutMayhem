@@ -1,14 +1,23 @@
-// Breakout Mayhem - console SDK glue (Switch)
+// Breakout Mayhem - console SDK glue (Switch, PS Vita)
 #include "platform.h"
 #include <sys/stat.h>
 
 #if defined(__SWITCH__)
 #include <switch.h>
+#elif defined(__vita__)
+#include <psp2/kernel/processmgr.h>
+#include <psp2/power.h>
 #endif
 
 void platformInit() {
 #if defined(__SWITCH__)
     romfsInit();
+#elif defined(__vita__)
+    // highest clocks: CPU 444 MHz, bus 222 MHz, GPU 222 MHz, GPU crossbar 166 MHz
+    scePowerSetArmClockFrequency(444);
+    scePowerSetBusClockFrequency(222);
+    scePowerSetGpuClockFrequency(222);
+    scePowerSetGpuXbarClockFrequency(166);
 #endif
 }
 
@@ -23,6 +32,8 @@ bool platformRunning() {
 void platformExit() {
 #if defined(__SWITCH__)
     romfsExit();
+#elif defined(__vita__)
+    sceKernelExitProcess(0);
 #endif
 }
 

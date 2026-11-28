@@ -11,7 +11,6 @@ namespace {
 std::mt19937 rng(12345);
 float frand(float a = 0, float b = 1) { return std::uniform_real_distribution<float>(a, b)(rng); }
 
-constexpr float PHYS_DT = 1.0f / 480.0f;
 constexpr float DISC_R = 30;
 constexpr int MAX_BALLS = 8;
 
@@ -132,6 +131,7 @@ void Game::spawnActors() {
     shots.clear();
     tEnlarge = tShrink = tSlow = tMega = tMagnet = tGun = 0;
     world.gravity = info.gravity0;
+    batsVertical = std::fabs(world.gravity.x) > std::fabs(world.gravity.y);
     int n = std::max(1, std::min(worldPlayers, MAX_PLAYERS));
     bool vertical = info.playerCenter.x < 400;
     float spacing = info.discBat ? 90.f : 190.f;
@@ -143,7 +143,13 @@ void Game::spawnActors() {
         float off = (i - (n - 1) * 0.5f) * spacing;
         p.pos = info.playerCenter + (vertical ? Vec2(0, off) : Vec2(off, 0));
         if (info.discBat) { p.shape = Shape::Circle; p.r = DISC_R; }
-        else { p.shape = Shape::Capsule; p.hw = BAT_HW - BAT_R; p.r = BAT_R; p.hh = BAT_R; }
+        else {
+            p.shape = Shape::Capsule;
+            p.hw = BAT_HW - BAT_R;
+            p.r = BAT_R;
+            p.hh = BAT_R;
+            p.angle = batsVertical ? 0.5f * PI_F : 0.f;
+        }
         p.invMass = 1.0f / 0.125f;
         p.damping = info.batDamping;
         p.gravScale = 0;
@@ -267,7 +273,7 @@ void Game::update(float dt, const Vec2 inputs[MAX_PLAYERS]) {
             demoTimer += dt;
             setInputs();
             updateEnemies();
-            updateBatSizes();
+            updateBatSizes(dt);
             simulate(dt * GAME_SPEED);
             updateShots(dt * GAME_SPEED);
             for (auto* t : {&tEnlarge, &tShrink, &tSlow, &tMega, &tMagnet, &tGun}) *t = std::max(0.f, *t - dt);
@@ -282,7 +288,7 @@ void Game::update(float dt, const Vec2 inputs[MAX_PLAYERS]) {
         case State::Playing: {
             setInputs();
             updateEnemies();
-            updateBatSizes();
+            updateBatSizes(dt);
             simulate(dt * GAME_SPEED * (tSlow > 0 ? 0.6f : 1.f));
             updateShots(dt * GAME_SPEED * (tSlow > 0 ? 0.6f : 1.f));
             for (auto* t : {&tEnlarge, &tShrink, &tSlow, &tMega, &tMagnet, &tGun}) *t = std::max(0.f, *t - dt);
@@ -319,6 +325,8 @@ void Game::update(float dt, const Vec2 inputs[MAX_PLAYERS]) {
             break;
     }
 }
+
+constexpr float PHYS_DT = 1.0f / 480.0f;
 
 void Game::simulate(float dt) {
     accumulator += dt;
@@ -674,13 +682,40 @@ void Game::applyPill(int type, Body& player) {
     }
 }
 
-void Game::updateBatSizes() {
+void Game::updateBatSizes(float dt) {
     float s = (tEnlarge > 0 ? 1.5f : 1.f) * (tShrink > 0 ? 0.65f : 1.f);
+
+    // Bats stand upright while gravity pulls sideways (gravity switch blocks, carousel). The 15% margin keeps
+    // smoothly rotating gravity from flipping the bats back and forth around 45 degrees.
+    Vec2 g = world.gravity;
+    if (g.len() > 1) {
+        float ax = std::fabs(g.x), ay = std::fabs(g.y);
+        if (!batsVertical && ax > ay * 1.15f) batsVertical = true;
+        else if (batsVertical && ay > ax * 1.15f) batsVertical = false;
+    }
+    const float target = batsVertical ? 0.5f * PI_F : 0.f;
+    const float rate = 1.f / 0.15f;   // 0.15 s to shrink to a ball, 0.15 s to grow out again
+
     for (auto& b : world.bodies) {
         if (b.kind != Kind::Player) continue;
-        if (b.shape == Shape::Capsule) b.hw = BAT_HW * s - BAT_R;
-        else b.r = DISC_R * s;
         b.magnet = tMagnet > 0 ? 2600.f : 0.f;
+        if (b.shape != Shape::Capsule) {
+            b.r = DISC_R * s;
+            continue;
+        }
+        // Turning (Bolo style): shrink to a ball, turn while round, then grow out in the new direction.
+        // Growing pauses while it would push into a brick or other fixed obstacle, until the bat is moved clear.
+        float full = BAT_HW * s - BAT_R;
+        if (b.angle != target) {
+            b.morph = std::max(0.f, b.morph - dt * rate);
+            if (b.morph == 0) b.angle = target;
+        } else if (b.morph < 1) {
+            float next = std::min(1.f, b.morph + dt * rate);
+            Body test = b;
+            test.hw = full * next;
+            if (!world.overlapsStatic(test)) b.morph = next;
+        }
+        b.hw = full * b.morph;
     }
 }
 
@@ -937,9 +972,11 @@ void Game::updateShots(float dt) {
             gunCooldown = 0.3f;
             for (const auto& p : world.bodies) {
                 if (p.kind != Kind::Player) continue;
-                if (p.shape == Shape::Capsule) {
+                if (p.shape == Shape::Capsule && std::fabs(std::sin(p.angle)) < 0.5f) {
                     shots.push_back({p.pos + Vec2(-p.hw, -p.r - 4)});
                     shots.push_back({p.pos + Vec2(p.hw, -p.r - 4)});
+                } else if (p.shape == Shape::Capsule) {   // upright bat: fire from its top end
+                    shots.push_back({p.pos + Vec2(0, -p.hw - p.r - 4)});
                 } else {
                     shots.push_back({p.pos + Vec2(0, -p.r - 4)});
                 }

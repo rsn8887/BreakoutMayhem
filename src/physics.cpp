@@ -258,6 +258,15 @@ bool pointInBody(const Body& b, Vec2 p, float pad) {
     return false;
 }
 
+bool World::overlapsStatic(const Body& b, float slop) const {
+    for (const auto& o : bodies) {
+        if (!o.alive || o.dynamic() || o.id == b.id || !interacts(b, o)) continue;
+        Contact c;
+        if (contact(b, o, c) && c.depth > slop) return true;
+    }
+    return false;
+}
+
 void World::clear() {
     bodies.clear();
     bands.clear();

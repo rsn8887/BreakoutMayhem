@@ -27,6 +27,7 @@ float stickRepeat[MAX_PLAYERS] = {};
 int stickDir[MAX_PLAYERS] = {};
 Vec2 mouseRel;
 bool hasFocus = true;
+bool relWanted = false;   // relative mouse mode requested (see the main loop)
 
 const float KEY_SPEED = 800.f;     // desired bat speed from keys/pads
 const float TURBO = 2.0f;
@@ -35,6 +36,8 @@ const float MOUSE_SCALE = 1.0f;
 std::string dataPath(const char* file) {
 #if defined(__SWITCH__)
     return std::string("romfs:/data/") + file;
+#elif defined(__vita__)
+    return std::string("app0:/data/") + file;
 #elif defined(__ANDROID__)
     return std::string("data/") + file;   // relative paths are read from the APK's assets
 #else
@@ -50,6 +53,9 @@ void loadSettings() {
     makeDir("sdmc:/switch");
     makeDir("sdmc:/switch/BreakoutMayhem");
     settingsPath = "sdmc:/switch/BreakoutMayhem/settings.txt";
+#elif defined(__vita__)
+    makeDir("ux0:data/BreakoutMayhem");
+    settingsPath = "ux0:data/BreakoutMayhem/settings.txt";
 #else
     char* pref = SDL_GetPrefPath("rsn8887", "BreakoutMayhem");
     settingsPath = std::string(pref ? pref : "./") + "settings.txt";
@@ -78,7 +84,7 @@ void saveSettings() {
 }
 
 void setFullscreen(bool on) {
-#if !defined(__SWITCH__) && !defined(__ANDROID__)
+#if !defined(__SWITCH__) && !defined(__ANDROID__) && !defined(__vita__)
     SDL_SetWindowFullscreen(window, on ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
 #endif
     game.settings.fullscreen = on;
@@ -309,7 +315,7 @@ void handleEvent(const SDL_Event& e, bool& running) {
 bool initVideo(bool software) {
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "1");
     Uint32 flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
-#if defined(__SWITCH__) || defined(__ANDROID__)
+#if defined(__SWITCH__) || defined(__ANDROID__) || defined(__vita__)
     flags = SDL_WINDOW_FULLSCREEN;
 #endif
     window = SDL_CreateWindow("Breakout Mayhem", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, SCREEN_W, SCREEN_H, flags);
@@ -410,6 +416,8 @@ int main(int argc, char** argv) {
     if (!renderer.init(sdlRenderer, dataPath("Poppins-Bold.ttf"))) return 1;
 #if defined(__SWITCH__)
     renderer.helpLine = "Left stick / D-Pad: move bat     A/B/X/Y: turbo     +: pause     Touch: drag the bat";
+#elif defined(__vita__)
+    renderer.helpLine = "Left stick / D-Pad: move bat     Face buttons: turbo     Start: pause     Touch (front/rear): drag the bat";
 #elif defined(__ANDROID__)
     renderer.helpLine = "Left stick / D-Pad: move bat     A/B/X/Y: turbo     Start / Back: pause     Touch: drag the bat";
 #else
@@ -434,8 +442,11 @@ int main(int argc, char** argv) {
         last = now;
         if (dt > 0.05f) dt = 0.05f;
 
+        // Only switch relative mouse mode when the wanted state changes. Platforms without mouse support (PS Vita)
+        // refuse relative mode; asking again every frame would reset mouseRel and swallow the touch-screen input.
         bool wantRel = game.mouseCaptured() && hasFocus;
-        if (bool(SDL_GetRelativeMouseMode()) != wantRel) {
+        if (wantRel != relWanted) {
+            relWanted = wantRel;
             SDL_SetRelativeMouseMode(wantRel ? SDL_TRUE : SDL_FALSE);
             mouseRel = Vec2(0, 0);
         }

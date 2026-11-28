@@ -91,6 +91,7 @@ public:
 
     int bulbsTotal = 0;  // light bulb bricks at level start
     float darkness = 0;  // 0 = fully lit, shown smoothly
+    bool batsVertical = false;   // bats stand upright while gravity pulls sideways
 
     std::vector<Particle> particles;
     std::vector<Ghost> ghosts;
@@ -153,7 +154,7 @@ private:
     void explode(Vec2 pos);
     void applyPill(int type, Body& player);
     void loseBall(Body& ball, Vec2 holePos);
-    void updateBatSizes();
+    void updateBatSizes(float dt);
     void updateEffects(float dt);
     void checkProgress();
     Vec2 aiInput(const Body& player) const;

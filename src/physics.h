@@ -79,6 +79,7 @@ struct Body {
     float magnet = 0;       // attracts balls (magnet bats, magnet bricks)
     float magnetR = 260;    // magnet range
     float stun = 0;         // seconds a bat stays stunned after an enemy hit
+    float morph = 1;        // bat length while it turns between horizontal and vertical (0 = a ball, 1 = full)
 
     // ball
     int combo = 1;
@@ -155,6 +156,8 @@ struct World {
     int add(const Body& b);
     Body* find(int id);
     void step(float dt);
+    // true if b overlaps a solid static or kinematic body (bricks, rails, ...) by more than `slop` pixels
+    bool overlapsStatic(const Body& b, float slop = 1.0f) const;
 
 private:
     std::vector<size_t> dynIdx;

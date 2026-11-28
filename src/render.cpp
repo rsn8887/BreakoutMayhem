@@ -329,22 +329,28 @@ Renderer::Tex& Renderer::brick(int w, int h, uint32_t color, int style) {
     return sprites[key] = t;
 }
 
-Renderer::Tex& Renderer::capsule(int len, int r, uint32_t color, int style) {
+// vertical: the spine runs top to bottom (upright bats), lit from the same direction as everything else
+Renderer::Tex& Renderer::capsule(int len, int r, uint32_t color, int style, bool vertical) {
     char key[64];
-    std::snprintf(key, sizeof key, "c%d_%d_%06x_%d", len, r, color, style);
+    std::snprintf(key, sizeof key, "c%d_%d_%06x_%d%s", len, r, color, style, vertical ? "v" : "");
     auto it = sprites.find(key);
     if (it != sprites.end()) return it->second;
     int w = len + 2, h = 2 * r + 2;
-    float ax = r + 1.f, bx = len + 1.f - r, cy = h * 0.5f, R0 = float(r);
+    if (vertical) std::swap(w, h);
+    float a0 = r + 1.f, a1 = len + 1.f - r, R0 = float(r);
+    float cx = w * 0.5f, cy = h * 0.5f;
     RGBf base = rgb(color);
-    auto spine = [=](float x) { return clampf(x, ax, bx); };
+    // closest point on the spine
+    auto spine = [=](float x, float y) {
+        return vertical ? Vec2(cx, clampf(y, a0, a1)) : Vec2(clampf(x, a0, a1), cy);
+    };
     auto sdf = [=](float x, float y) {
-        float qx = spine(x);
-        return std::sqrt((x - qx) * (x - qx) + (y - cy) * (y - cy)) - (R0 - 0.3f);
+        Vec2 q = spine(x, y);
+        return std::sqrt((x - q.x) * (x - q.x) + (y - q.y) * (y - q.y)) - (R0 - 0.3f);
     };
     auto shade = [=](float x, float y, float d) {
-        float qx = spine(x);
-        float nx = (x - qx) / R0, ny = (y - cy) / R0;
+        Vec2 q = spine(x, y);
+        float nx = (x - q.x) / R0, ny = (y - q.y) / R0;
         float r2 = std::min(nx * nx + ny * ny, 0.999f);
         float nz = std::sqrt(1 - r2);
         float diff = std::max(0.f, nx * LX + ny * LY + nz * LZ);
@@ -826,12 +832,36 @@ void Renderer::drawFields(Game& g) {
 }
 
 void Renderer::drawBat(const Body& b, float scale, Uint8 alpha, bool shadow) {
-    Tex& t = capsule(int(2 * BAT_HW), int(BAT_R), playerColor(b.color), 0);
+    // upright bats (sideways gravity) use their own texture so the lighting stays right
+    bool vert = std::fabs(std::sin(b.angle)) > 0.5f;
+    Tex& t = capsule(int(2 * BAT_HW), int(BAT_R), playerColor(b.color), 0, vert);
     if (!t.t) return;
-    float w = 2 * (b.hw + b.r) * scale, h = t.h * scale;
+    float len = 2 * (b.hw + b.r) * scale, thick = (vert ? t.w : t.h) * scale;
     Vec2 p = b.pos + off + (shadow ? Vec2(12, 12) : Vec2(0, 0));
-    float x0 = p.x - w * 0.5f, y0 = p.y - h * 0.5f;
-    int cap = int(BAT_R) + 1;   // the round ends are drawn unstretched
+    // Three slices along the bat: end cap, stretched middle, end cap. The round ends are drawn unstretched;
+    // while the bat is turning it can be shorter than its two caps, then each cap shows only its outer part.
+    // Slice edges are shared and snapped to whole pixels, so there are no gaps or overlaps (both would show
+    // as lines in the see-through shadow).
+    int texLen = vert ? t.h : t.w;
+    int cap = int(BAT_R) + 1;
+    float cw = cap * scale;
+    if (len < 2 * cw) {
+        cap = std::max(1, int(len * 0.5f / scale + 0.5f));
+        cw = len * 0.5f;
+    }
+    float along0 = (vert ? p.y : p.x) - len * 0.5f;
+    float e0 = std::round(along0), e1 = std::round(along0 + cw), e2 = std::round(along0 + len - cw),
+          e3 = std::round(along0 + len);
+    float side0 = (vert ? p.x : p.y) - thick * 0.5f;
+    auto srcR = [&](int a, int l) { return vert ? SDL_Rect{0, a, t.w, l} : SDL_Rect{a, 0, l, t.h}; };
+    auto dstR = [&](float a, float l) { return vert ? SDL_FRect{side0, a, thick, l} : SDL_FRect{a, side0, l, thick}; };
+    SDL_Rect sl = srcR(0, cap), sm = srcR(int(BAT_R) + 1, texLen - 2 * (int(BAT_R) + 1)), sr = srcR(texLen - cap, cap);
+    SDL_FRect dl = dstR(e0, e1 - e0), dm = dstR(e1, e2 - e1), dr = dstR(e2, e3 - e2);
+    auto slices = [&]() {
+        SDL_RenderCopyF(R, t.t, &sl, &dl);
+        if (e2 > e1) SDL_RenderCopyF(R, t.t, &sm, &dm);
+        SDL_RenderCopyF(R, t.t, &sr, &dr);
+    };
     if (shadow) {
         SDL_SetTextureColorMod(t.t, 0, 0, 0);
         SDL_SetTextureAlphaMod(t.t, Uint8(alpha * 0.36f));
@@ -839,20 +869,13 @@ void Renderer::drawBat(const Body& b, float scale, Uint8 alpha, bool shadow) {
         SDL_SetTextureColorMod(t.t, 255, 255, 255);
         SDL_SetTextureAlphaMod(t.t, alpha);
     }
-    SDL_Rect sl{0, 0, cap, t.h}, sm{cap, 0, t.w - 2 * cap, t.h}, sr{t.w - cap, 0, cap, t.h};
-    float cw = cap * scale;
-    SDL_FRect dl{x0, y0, cw, h}, dm{x0 + cw, y0, std::max(0.f, w - 2 * cw), h}, dr{x0 + w - cw, y0, cw, h};
-    SDL_RenderCopyF(R, t.t, &sl, &dl);
-    SDL_RenderCopyF(R, t.t, &sm, &dm);
-    SDL_RenderCopyF(R, t.t, &sr, &dr);
+    slices();
     SDL_SetTextureColorMod(t.t, 255, 255, 255);
     SDL_SetTextureAlphaMod(t.t, 255);
     if (!shadow && b.flash > 0) {
         SDL_SetTextureBlendMode(t.t, SDL_BLENDMODE_ADD);
         SDL_SetTextureAlphaMod(t.t, Uint8(std::min(1.f, b.flash / 0.15f) * 140));
-        SDL_RenderCopyF(R, t.t, &sl, &dl);
-        SDL_RenderCopyF(R, t.t, &sm, &dm);
-        SDL_RenderCopyF(R, t.t, &sr, &dr);
+        slices();
         SDL_SetTextureBlendMode(t.t, SDL_BLENDMODE_BLEND);
         SDL_SetTextureAlphaMod(t.t, 255);
     }
@@ -893,9 +916,11 @@ void Renderer::drawBody(Game& g, const Body& b, float scale, Uint8 alpha, bool s
             if (b.stun > 0 && std::fmod(time, 0.2f) < 0.1f) alpha = Uint8(alpha * 0.35f);
             if (!shadow && g.tGun > 0) {
                 SDL_Color gun{170, 175, 185, alpha};
-                if (b.shape == Shape::Capsule) {
+                if (b.shape == Shape::Capsule && std::fabs(std::sin(b.angle)) < 0.5f) {
                     rect(p.x - b.hw - 3, p.y - b.r - 7, 6, 9, gun);
                     rect(p.x + b.hw - 3, p.y - b.r - 7, 6, 9, gun);
+                } else if (b.shape == Shape::Capsule) {
+                    rect(p.x - 3, p.y - b.hw - b.r - 7, 6, 9, gun);
                 } else {
                     rect(p.x - 3, p.y - b.r - 7, 6, 9, gun);
                 }
@@ -1290,7 +1315,7 @@ void Renderer::drawOverlay(Game& g) {
             std::snprintf(buf, sizeof buf, "HI-SCORE  %07d", g.settings.hiscore);
             text(buf, FONT_SMALL, 640, 618, 0xFFE070, ALIGN_CENTER);
             text(helpLine, FONT_SMALL, 640, 652, 0xD0D8E8, ALIGN_CENTER);
-            text("v1.4.0  by rsn8887", FONT_SMALL, 640, 682,
+            text("v1.5.0  by rsn8887", FONT_SMALL, 640, 682,
                  0xB8C0D8, ALIGN_CENTER);
             break;
         }
